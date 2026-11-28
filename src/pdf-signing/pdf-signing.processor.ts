@@ -114,20 +114,14 @@ export class PdfSigningProcessor extends WorkerHost {
     // 5. Get PDF buffer (base document to sign)
     const pdfBuffer = await this.fileStorage.getBuffer(baseFileId);
 
-    // 6. Get signature image buffer
-    const imageBuffer = await this.fileStorage.getBuffer(specimen.fileId);
-    const imageMimeType = specimen.file.mimeType;
-
-    // 7. Sign PDF using params from job data
-    const { signedBuffer, hashAfter } = await this.pdfLib.embedSignature(
+    // 7. Append text signature block
+    const { signedBuffer, hashAfter } = await this.pdfLib.appendSignatureBlock(
       pdfBuffer,
-      imageBuffer,
-      imageMimeType,
       {
-        pageNumber: pageNumber ?? 1,
-        positionX: positionX ?? 0,
-        positionY: positionY ?? 0,
-        signatureWidth: signatureWidth ?? 0.2,
+        name: signer?.name ?? String(signedById),
+        email: '',
+        signedAt: new Date(),
+        index: versions.signatures.length,
       },
     );
 
