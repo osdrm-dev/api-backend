@@ -20,6 +20,7 @@ import {
 import { WINSTON_MODULE_PROVIDER } from 'nest-winston';
 import { Logger } from 'winston';
 import { BudgetTableService } from '../../budget/services/budget-table.service';
+import { PdfSigningService } from '../../pdf-signing/pdf-signing.service';
 import { AppException, ErrorCode } from 'src/common/errors';
 
 const STEP_ORDER: PurchaseStep[] = [
@@ -43,6 +44,7 @@ export class PurchaseService {
     private readonly purchaseQueryService: PurchaseQueryService,
     private readonly submitService: SubmitService,
     private readonly budgetTableService: BudgetTableService,
+    private readonly pdfSigning: PdfSigningService,
     @Inject(WINSTON_MODULE_PROVIDER) private readonly logger: Logger,
   ) {}
 
@@ -406,6 +408,8 @@ export class PurchaseService {
       where: { id: purchaseId },
       data: { status: PurchaseStatus.PUBLISHED },
     });
+
+    await this.pdfSigning.enqueueForStep(purchaseId, PurchaseStep.DA, userId);
 
     this.logger.info('DA publiee pour validation', {
       purchaseId: purchase.id,

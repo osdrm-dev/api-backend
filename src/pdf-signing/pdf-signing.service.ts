@@ -99,25 +99,6 @@ export class PdfSigningService {
     return { retried: mine.length };
   }
 
-  /** @deprecated removed with signStep (Task 4) */
-  async enqueue(
-    attachmentId: string,
-    params: {
-      signedById: number;
-      specimenId: number;
-      pageNumber: number;
-      positionX: number;
-      positionY: number;
-      signatureWidth: number;
-    },
-  ): Promise<string> {
-    const job = await this.queue.add(PDF_SIGNING_JOB, {
-      attachmentId,
-      ...params,
-    });
-    return String(job.id);
-  }
-
   async getStatus(
     attachmentId: string,
   ): Promise<{ signingStatus: SigningStatus | null; jobId: string | null }> {

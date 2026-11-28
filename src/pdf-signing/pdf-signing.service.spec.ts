@@ -5,15 +5,6 @@ import {
   SIGNING_JOB_OPTIONS,
 } from './pdf-signing.service';
 
-const SIGN_PARAMS = {
-  signedById: 7,
-  specimenId: 3,
-  pageNumber: 1,
-  positionX: 0.1,
-  positionY: 0.2,
-  signatureWidth: 0.2,
-};
-
 describe('PdfSigningService', () => {
   let service: PdfSigningService;
   let mockQueue: { add: jest.Mock; getFailed: jest.Mock };
@@ -35,28 +26,6 @@ describe('PdfSigningService', () => {
       },
     };
     service = new PdfSigningService(mockQueue as any, mockPrisma as any);
-  });
-
-  describe('enqueue', () => {
-    it('adds a job with the correct name and payload', async () => {
-      mockQueue.add.mockResolvedValue({ id: 'job-42' });
-
-      await service.enqueue('att-1', SIGN_PARAMS);
-
-      expect(mockQueue.add).toHaveBeenCalledWith(PDF_SIGNING_JOB, {
-        attachmentId: 'att-1',
-        ...SIGN_PARAMS,
-      });
-    });
-
-    it('returns the job id as a string', async () => {
-      mockQueue.add.mockResolvedValue({ id: 123 });
-
-      const jobId = await service.enqueue('att-1', SIGN_PARAMS);
-
-      expect(jobId).toBe('123');
-      expect(typeof jobId).toBe('string');
-    });
   });
 
   describe('enqueueForStep', () => {

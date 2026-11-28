@@ -13,10 +13,11 @@ import { AuthorizationService } from './services/authorization.service';
 import { DAValidationService } from './services/validation.service';
 import { DAValidationController } from './controllers/validation.controller';
 import { NotificationModule } from 'src/notification/notification.module';
+import { PdfSigningModule } from 'src/pdf-signing/pdf-signing.module';
 
 @Module({
   controllers: [DAValidationController],
-  imports: [NotificationModule],
+  imports: [NotificationModule, PdfSigningModule],
   providers: [
     PrismaService,
     PurchaseRepository,

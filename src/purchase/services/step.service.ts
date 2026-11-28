@@ -1,15 +1,12 @@
 import { Injectable, HttpStatus } from '@nestjs/common';
 import { PrismaService } from 'prisma/prisma.service';
 import { WorkflowConfigService } from 'src/purchaseValidation/services/workflow-config.service';
-import { PdfSigningService } from 'src/pdf-signing/pdf-signing.service';
 import {
   AttachmentType,
   PurchaseStatus,
   PurchaseStep,
   Role,
-  SigningStatus,
 } from '@prisma/client';
-import { RequestSigningDto } from '../dto/request-signing.dto';
 import { assertIsOwningBuyer } from 'src/utils/purchase-guards';
 import { AppException, ErrorCode } from 'src/common/errors';
 
@@ -75,7 +72,6 @@ export class DocumentStepService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workflowConfig: WorkflowConfigService,
-    private readonly pdfSigning: PdfSigningService,
   ) {}
 
   private async assertAcheteur(userId: number) {
@@ -324,117 +320,6 @@ export class DocumentStepService {
       workflow: workflow.validators,
       message: `${cfg.label} soumis pour validation.`,
     };
-  }
-
-  async signStep(
-    docStep: DocStep,
-    purchaseId: string,
-    attachmentId: string,
-    userId: number,
-    dto: RequestSigningDto,
-  ): Promise<{ jobId: string; attachmentId: string }> {
-    if (!CFG[docStep]) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCode.BAD_REQUEST,
-        `Unknown step ${docStep}`,
-      );
-    }
-    const cfg = CFG[docStep];
-
-    // 0. Verify the caller is the owning buyer
-    const purchaseForGuard = await this.prisma.purchase.findUnique({
-      where: { id: purchaseId },
-      select: { acheteurId: true },
-    });
-    if (!purchaseForGuard)
-      throw new AppException(
-        HttpStatus.NOT_FOUND,
-        ErrorCode.NOT_FOUND,
-        'Purchase not found',
-      );
-    assertIsOwningBuyer(purchaseForGuard, userId);
-
-    // 1. Load attachment + file (for checksum) and verify ownership + step type
-    const attachment = await this.prisma.attachment.findUnique({
-      where: { id: attachmentId },
-      include: { file: { select: { checksum: true } } },
-    });
-
-    if (
-      !attachment ||
-      attachment.purchaseId !== purchaseId ||
-      attachment.type !== cfg.type
-    ) {
-      throw new AppException(
-        HttpStatus.FORBIDDEN,
-        ErrorCode.PURCHASE_ATTACHMENT_INACCESSIBLE,
-        'Attachment is not accessible for this step',
-      );
-    }
-
-    // 2. Verify user is the next active validator for this step
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { role: true },
-    });
-    if (!user)
-      throw new AppException(
-        HttpStatus.FORBIDDEN,
-        ErrorCode.FORBIDDEN,
-        'User not found',
-      );
-
-    // const validatorRole = this.workflowConfig.roleToValidatorRole(user.role);
-
-    // const workflow = await this.prisma.validationWorkflow.findFirst({
-    //   where: { purchaseId, step: cfg.step },
-    //   include: { validators: { orderBy: { order: 'asc' } } },
-    // });
-
-    // if (!workflow || !this.workflowConfig.isValidatorAuthorized(validatorRole, workflow.validators)) {
-    //   throw new ForbiddenException(
-    //     "Vous n'êtes pas le validateur actif pour cette étape",
-    //   );
-    // }
-
-    // 3. Verify active signature specimen
-    const specimen = await this.prisma.signatureSpecimen.findFirst({
-      where: { userId, isActive: true },
-    });
-    if (!specimen) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCode.SIGNATURE_NO_ACTIVE_SPECIMEN,
-        'No active signature specimen',
-      );
-    }
-
-    // 4. Mark PENDING and capture origin hash on the attachment
-    await this.prisma.attachment.update({
-      where: { id: attachmentId },
-      data: {
-        signingStatus: SigningStatus.PENDING,
-        originHash: attachment.file?.checksum ?? null,
-      },
-    });
-
-    // 5. Enqueue — signer identity + position params travel in the job payload
-    const jobId = await this.pdfSigning.enqueue(attachmentId, {
-      signedById: userId,
-      specimenId: specimen.id,
-      pageNumber: dto.pageNumber ?? 1,
-      positionX: dto.positionX,
-      positionY: dto.positionY,
-      signatureWidth: dto.signatureWidth ?? 0.2,
-    });
-
-    await this.prisma.attachment.update({
-      where: { id: attachmentId },
-      data: { jobId },
-    });
-
-    return { jobId, attachmentId };
   }
 
   async get(docStep: DocStep, purchaseId: string) {

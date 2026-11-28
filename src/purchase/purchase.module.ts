@@ -17,7 +17,6 @@ import {
   DAPController,
   ProofOfPaymentController,
 } from './controllers/step.controller';
-import { SignController } from './controllers/sign.controller';
 
 import { PurchaseService } from './services/purchase.service';
 import { PVService } from './services/pv.service';
@@ -56,7 +55,6 @@ import { PVRepository } from '../repository/purchase/pv.repository';
     InvoiceController,
     DAPController,
     ProofOfPaymentController,
-    SignController,
   ],
   providers: [
     PurchaseService,

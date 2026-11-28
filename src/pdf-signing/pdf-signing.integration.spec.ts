@@ -106,26 +106,6 @@ describe('PdfSigning — module integration', () => {
   describe('PdfSigningService', () => {
     beforeEach(() => jest.clearAllMocks());
 
-    it('enqueue() puts a job on the queue and returns the id', async () => {
-      queue.add.mockResolvedValue({ id: 'job-99' });
-
-      const params = {
-        signedById: 1,
-        specimenId: 3,
-        pageNumber: 1,
-        positionX: 0.1,
-        positionY: 0.1,
-        signatureWidth: 0.2,
-      };
-      const jobId = await signingService.enqueue('att-abc', params);
-
-      expect(queue.add).toHaveBeenCalledWith(PDF_SIGNING_JOB, {
-        attachmentId: 'att-abc',
-        ...params,
-      });
-      expect(jobId).toBe('job-99');
-    });
-
     it('getStatus() returns the attachment signing status', async () => {
       prisma.attachment.findUnique.mockResolvedValue({
         signingStatus: SigningStatus.PENDING,
