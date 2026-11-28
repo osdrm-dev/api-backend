@@ -71,3 +71,63 @@ export function findCommentsError(comments: unknown): string | null {
   }
   return null;
 }
+
+// Copy of frontend PVModals/constants/criteria.ts (titles/labels), used by the PV PDF.
+export const PV_CRITERIA_SECTIONS: {
+  title: string;
+  criteria: { key: PVCriterionKey; label: string }[];
+}[] = [
+  {
+    title: 'Recevabilité administrative',
+    criteria: [
+      { key: 'reponseDansDelai', label: 'Répondu dans le délai imparti' },
+      { key: 'annexe1', label: "Présentation de l'Annexe 1" },
+      {
+        key: 'devisSpecifications',
+        label: 'Devis et spécifications détaillées',
+      },
+      {
+        key: 'regulariteFiscale',
+        label: 'Présentation de la régularité fiscale',
+      },
+      {
+        key: 'copiecin',
+        label: "Présentation d'une copie CIN et numéro de téléphone",
+      },
+    ],
+  },
+  {
+    title: 'Recevabilité technique',
+    criteria: [
+      {
+        key: 'conformiteSpecs',
+        label: 'Conformité avec les spécifications techniques',
+      },
+      {
+        key: 'distanceBureaux',
+        label: 'Distance du fournisseur par rapport aux bureaux',
+      },
+      { key: 'delaiLivraison', label: 'Délai de livraison' },
+      { key: 'sav', label: 'SAV' },
+      { key: 'disponibiliteArticles', label: 'Disponibilité des articles' },
+      { key: 'qualiteArticles', label: 'Qualité des articles' },
+      {
+        key: 'experienceAnterieure',
+        label: 'Expérience et performances antérieures',
+      },
+      {
+        key: 'producteurOuSousTraitant',
+        label: 'Producteur direct ou sous traitant',
+      },
+      { key: 'echantillonBat', label: 'Échantillon ou BAT' },
+    ],
+  },
+  {
+    title: 'Recevabilité financière',
+    criteria: [
+      { key: 'validiteOffre', label: "Validité de l'offre" },
+      { key: 'modePaiement', label: 'Mode de paiement' },
+      { key: 'delaiPaiement', label: 'Délai de paiement' },
+    ],
+  },
+];
