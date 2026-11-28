@@ -40,6 +40,12 @@ describe('DAValidationService.validateDA signing', () => {
     );
   });
 
+  it('does not wait for the signing enqueue', async () => {
+    pdfSigning.enqueueForStep.mockImplementation(() => new Promise(() => {}));
+    await service.validateDA('p1', 7, {} as any);
+    expect(pdfSigning.enqueueForStep).toHaveBeenCalledTimes(1);
+  });
+
   it('enqueues signing for the captured step after validate', async () => {
     await service.validateDA('p1', 7, {} as any);
     expect(pdfSigning.enqueueForStep).toHaveBeenCalledTimes(1);

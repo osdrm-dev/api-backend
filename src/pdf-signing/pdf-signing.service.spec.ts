@@ -103,6 +103,32 @@ describe('PdfSigningService', () => {
     });
   });
 
+  describe('retry resilience', () => {
+    it('retryExhaustedJobs continues after a failing retry', async () => {
+      const bad = {
+        attemptsMade: 5,
+        timestamp: Date.now(),
+        retry: jest.fn().mockRejectedValue(new Error('x')),
+      };
+      const good = { attemptsMade: 5, timestamp: Date.now(), retry: jest.fn() };
+      mockQueue.getFailed.mockResolvedValue([bad, good]);
+      expect(await service.retryExhaustedJobs()).toBe(1);
+      expect(good.retry).toHaveBeenCalled();
+    });
+
+    it('retryAttachment continues after a failing retry', async () => {
+      mockPrisma.attachment.findUnique.mockResolvedValue({ id: 'a1' });
+      const bad = {
+        data: { attachmentId: 'a1' },
+        retry: jest.fn().mockRejectedValue(new Error('x')),
+      };
+      const good = { data: { attachmentId: 'a1' }, retry: jest.fn() };
+      mockQueue.getFailed.mockResolvedValue([bad, good]);
+      expect(await service.retryAttachment('a1')).toEqual({ retried: 1 });
+      expect(good.retry).toHaveBeenCalled();
+    });
+  });
+
   describe('retryAttachment', () => {
     it('throws 404 for an unknown attachment', async () => {
       mockPrisma.attachment.findUnique.mockResolvedValue(null);

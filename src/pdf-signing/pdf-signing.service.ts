@@ -1,7 +1,7 @@
 import { Injectable, HttpStatus, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectQueue } from '@nestjs/bullmq';
-import { Queue } from 'bullmq';
+import { Job, Queue } from 'bullmq';
 import { PrismaService } from 'prisma/prisma.service';
 import { AttachmentType, PurchaseStep, SigningStatus } from '@prisma/client';
 import { AppException, ErrorCode } from 'src/common/errors';
@@ -84,8 +84,7 @@ export class PdfSigningService {
         job.attemptsMade >= SIGNING_JOB_OPTIONS.attempts &&
         job.timestamp >= limit
       ) {
-        await job.retry();
-        n++;
+        if (await this.safeRetry(job)) n++;
       }
     }
     return n;
@@ -95,8 +94,21 @@ export class PdfSigningService {
     await this.getStatus(attachmentId); // 404 if unknown
     const failed = await this.queue.getFailed();
     const mine = failed.filter((j) => j.data?.attachmentId === attachmentId);
-    for (const job of mine) await job.retry();
-    return { retried: mine.length };
+    let retried = 0;
+    for (const job of mine) if (await this.safeRetry(job)) retried++;
+    return { retried };
+  }
+
+  private async safeRetry(job: Job): Promise<boolean> {
+    try {
+      await job.retry();
+      return true;
+    } catch (err) {
+      this.logger.error(
+        `Failed to retry job ${job.id}: ${(err as Error).message}`,
+      );
+      return false;
+    }
   }
 
   async getStatus(

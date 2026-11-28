@@ -113,7 +113,7 @@ export class DAValidationService {
       preloadedValidator: auth.validator,
     });
 
-    await this.pdfSigning.enqueueForStep(purchaseId, currentStep, userId);
+    void this.pdfSigning.enqueueForStep(purchaseId, currentStep, userId);
 
     await this.notificationService.stopActiveReminders(purchaseId, userEmail);
 

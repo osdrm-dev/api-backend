@@ -409,7 +409,7 @@ export class PurchaseService {
       data: { status: PurchaseStatus.PUBLISHED },
     });
 
-    await this.pdfSigning.enqueueForStep(purchaseId, PurchaseStep.DA, userId);
+    void this.pdfSigning.enqueueForStep(purchaseId, PurchaseStep.DA, userId);
 
     this.logger.info('DA publiee pour validation', {
       purchaseId: purchase.id,

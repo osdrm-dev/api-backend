@@ -26,16 +26,29 @@ export class PdfSigningProcessor extends WorkerHost {
     if (job.name !== PDF_SIGNING_JOB) return;
     const { attachmentId } = job.data;
 
+    const exists = await this.prisma.attachment.findUnique({
+      where: { id: attachmentId },
+      select: { id: true },
+    });
+    if (!exists) {
+      this.logger.warn(
+        `Attachment ${attachmentId} no longer exists, skipping job ${job.id}`,
+      );
+      return;
+    }
+
     try {
       await this.handleSign(job.data);
     } catch (error) {
       this.logger.error(
         `Job ${job.id} failed for attachment ${attachmentId}: ${error.message}`,
       );
-      await this.prisma.attachment.update({
-        where: { id: attachmentId },
-        data: { signingStatus: SigningStatus.FAILED },
-      });
+      await this.prisma.attachment
+        .update({
+          where: { id: attachmentId },
+          data: { signingStatus: SigningStatus.FAILED },
+        })
+        .catch(() => undefined);
       throw error;
     }
   }

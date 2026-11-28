@@ -54,6 +54,23 @@ describe('PdfSigningProcessor', () => {
     expect(pdfLib.appendSignatureBlock).not.toHaveBeenCalled();
   });
 
+  it('skips silently when the attachment no longer exists', async () => {
+    prisma.attachment.findUnique.mockResolvedValue(null);
+    await expect(processor.process(makeJob())).resolves.toBeUndefined();
+    expect(fileStorage.upload).not.toHaveBeenCalled();
+    expect(prisma.attachment.update).not.toHaveBeenCalled();
+  });
+
+  it('rethrows the original error even if the FAILED update fails', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.attachment.update
+      .mockResolvedValueOnce({}) // PROCESSING
+      .mockRejectedValue(new Error('P2025')); // FAILED
+    await expect(processor.process(makeJob())).rejects.toThrow(
+      'Signer 7 not found',
+    );
+  });
+
   it('signs the original file with the validator identity and stores the version', async () => {
     await processor.process(makeJob());
 
