@@ -31,6 +31,7 @@ import { PVEvaluationController } from './controllers/pv-evaluation.controller';
 import { PendingPVEvaluationController } from './controllers/pending-pv-evaluation.controller';
 import { PVEvaluationService } from './services/pv-evaluation.service';
 import { NotificationModule } from '../notification/notification.module';
+import { AuditLogRepository } from '../repository/audit/audit-log.repository';
 import { PVRepository } from '../repository/purchase/pv.repository';
 
 @Module({
@@ -64,6 +65,7 @@ import { PVRepository } from '../repository/purchase/pv.repository';
     PVService,
     PVEvaluationService,
     PVRepository,
+    AuditLogRepository,
     AttachmentService,
     SubmitService,
     BCService,

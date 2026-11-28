@@ -5,6 +5,8 @@ import { CreatePVDto } from '../dto/create-pv.dto';
 import { UpdatePVDto } from '../dto/update-pv.dto';
 import { AddSupplierItemsDto } from '../dto/add-supplier-items.dto';
 import {
+  AttachmentType,
+  PVEvaluationStatus,
   PurchaseStep,
   PurchaseStatus,
   Role,
@@ -17,6 +19,9 @@ import { AppException, ErrorCode } from 'src/common/errors';
 import { NotificationService } from 'src/notification/services/nofitication.service';
 import { OSDRM_PROCESS_EVENT } from 'src/notification/constants/notification.constants';
 import { PVEvaluationService } from './pv-evaluation.service';
+import { FileStorageService } from 'src/storage/services/file-storage.service';
+import { AuditLogRepository } from 'src/repository/audit/audit-log.repository';
+import { buildPVPdf } from './pv-pdf.builder';
 
 @Injectable()
 export class PVService {
@@ -25,6 +30,8 @@ export class PVService {
     private readonly pvRepository: PVRepository,
     private readonly pvEvaluationService: PVEvaluationService,
     private readonly notificationService: NotificationService,
+    private readonly fileStorage: FileStorageService,
+    private readonly auditLog: AuditLogRepository,
     @Inject(WINSTON_MODULE_PROVIDER) private readonly logger: Logger,
   ) {}
 
@@ -258,11 +265,114 @@ export class PVService {
     }
   }
 
+  /** Snapshot of the PV grid as a PDF attachment; replaces any previous one. */
+  private async generatePvAttachment(purchase: any, userId: number) {
+    const purchaseId: string = purchase.id;
+    try {
+      const pv = purchase.pv;
+      const buffer = await buildPVPdf({
+        reference: purchase.reference,
+        year: purchase.year != null ? String(purchase.year) : null,
+        site: purchase.site ?? null,
+        chronoNumber: null, // no backend equivalent
+        sequentialNumber: purchase.sequentialNumber ?? null,
+        natureObjet: pv.natureObjet,
+        dateEvaluation: pv.dateEvaluation,
+        decisionFinale: pv.decisionFinale,
+        suppliers: pv.suppliers.map((s: any) => ({
+          supplierId: s.supplierId,
+          name: s.name ?? '',
+          rang: s.rang,
+          offreFinanciere:
+            s.offreFinanciere != null ? Number(s.offreFinanciere) : null,
+          items: s.items.map((i: any) => ({
+            designation: i.designation,
+            quantity: i.quantity,
+            unitPrice: i.unitPrice,
+            amount: i.amount,
+            isSelected: i.isSelected,
+          })),
+        })),
+        evaluations: (pv.evaluations ?? []).map((e: any) => ({
+          evaluatorName: e.user.name,
+          answers: e.answers ?? {},
+          criteriaComments: e.criteriaComments ?? {},
+        })),
+      });
+      const fileName = `PV-${purchase.reference}.pdf`;
+      const file = await this.fileStorage.upload(
+        {
+          buffer,
+          originalname: fileName,
+          mimetype: 'application/pdf',
+          size: buffer.length,
+          encoding: '7bit',
+        } as any,
+        { userId, skipOptimization: true },
+      );
+      await this.prisma.$transaction(async (tx) => {
+        await tx.attachment.deleteMany({
+          where: { purchaseId, type: AttachmentType.PV },
+        });
+        await tx.attachment.create({
+          data: {
+            purchaseId,
+            fileId: file.id,
+            type: AttachmentType.PV,
+            fileName,
+            fileUrl: file.url,
+            fileSize: file.size,
+            mimeType: 'application/pdf',
+            description: 'PV généré par le système',
+            uploadedBy: 'Système',
+          },
+        });
+      });
+      const generation =
+        (await this.auditLog.count({
+          action: 'PV_PDF_GENERATED',
+          resourceId: purchaseId,
+        })) + 1;
+      await this.auditLog.createValidationLog({
+        userId,
+        action: 'PV_PDF_GENERATED',
+        purchaseId,
+        details: { fileId: file.id, hash: file.checksum, generation },
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`PV PDF generation failed for ${purchaseId}`, {
+        error: message,
+      });
+      await this.auditLog
+        .createValidationLog({
+          userId,
+          action: 'PV_PDF_FAILED',
+          purchaseId,
+          details: { error: message },
+        })
+        .catch(() => undefined);
+      throw new AppException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        ErrorCode.PURCHASE_PV_PDF_FAILED,
+        'PV PDF generation failed',
+      );
+    }
+  }
+
   async submitPV(purchaseId: string, userId: number) {
     const purchase = await this.prisma.purchase.findUnique({
       where: { id: purchaseId },
       include: {
-        pv: { include: { suppliers: true } },
+        pv: {
+          include: {
+            suppliers: { include: { items: true }, orderBy: { order: 'asc' } },
+            evaluations: {
+              where: { status: { not: PVEvaluationStatus.DRAFT } },
+              include: { user: { select: { name: true } } },
+            },
+          },
+        },
         items: true,
       },
     });
@@ -297,6 +407,8 @@ export class PVService {
     }
 
     await this.pvEvaluationService.assertAllDone(purchaseId);
+
+    await this.generatePvAttachment(purchase, userId);
 
     const totalAmount = purchase.items.reduce(
       (sum, item) => sum + Number(item.amount),

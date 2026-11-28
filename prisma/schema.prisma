@@ -195,6 +195,7 @@ enum AttachmentType {
   PROOF_OF_PAYMENT // Preuve de paiement,
   SATISFACTION_SURVEY
   DAP
+  PV // PV généré par le système
   OTHER // Autre
 }
 

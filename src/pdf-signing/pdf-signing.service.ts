@@ -9,12 +9,12 @@ import { AppException, ErrorCode } from 'src/common/errors';
 export const PDF_SIGNING_QUEUE = 'pdf-signing';
 export const PDF_SIGNING_JOB = 'sign';
 
-// PV row is added with AttachmentType.PV (Task 6).
 export const STEP_SIGNED_TYPES: Partial<
   Record<PurchaseStep, AttachmentType[]>
 > = {
   DA: [AttachmentType.DA_ATTACHMENT],
   QR: [AttachmentType.QUOTE],
+  PV: [AttachmentType.PV],
   BC: [AttachmentType.PURCHASE_ORDER],
   INVOICE: [AttachmentType.INVOICE],
   DAP: [AttachmentType.DAP],
