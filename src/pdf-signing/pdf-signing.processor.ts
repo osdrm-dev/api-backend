@@ -9,7 +9,8 @@ import { PdfLibService } from './pdf-lib.service';
 import { PDF_SIGNING_QUEUE, PDF_SIGNING_JOB } from './pdf-signing.service';
 import { PdfSigningJobData, SignatureVersion } from './pdf-signing.types';
 
-@Processor(PDF_SIGNING_QUEUE)
+// versions read-modify-write is only safe when jobs are serialized
+@Processor(PDF_SIGNING_QUEUE, { concurrency: 1 })
 export class PdfSigningProcessor extends WorkerHost {
   private readonly logger = new Logger(PdfSigningProcessor.name);
 
