@@ -6,6 +6,10 @@ import {
 } from '@prisma/client';
 import { PrismaService } from 'prisma/prisma.service';
 import { GetNotificationsQueryDto } from 'src/notification/dto/get-notifications-query.dto';
+import {
+  buildNotificationMessage,
+  buildNotificationTitle,
+} from 'src/notification/notification-text';
 
 const DISPLAYED_NOTIFICATION_TYPES = [
   'DA_CREATED',
@@ -93,8 +97,36 @@ export class NotificationRepository {
       this.prisma.notification.count({ where }),
     ]);
 
+    const ids = [
+      ...new Set(
+        data.map((n) => n.resourceId).filter((id): id is string => !!id),
+      ),
+    ];
+    const purchases = ids.length
+      ? await this.prisma.purchase.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, title: true },
+        })
+      : [];
+    const titleById = new Map(purchases.map((p) => [p.id, p.title]));
+
+    const enriched = data.map((n) => {
+      const d = (n.data ?? {}) as Record<string, any>;
+      const ref = d.reference || n.resourceId || '';
+      return {
+        ...n,
+        title: buildNotificationTitle(n.type, d, ref),
+        message: buildNotificationMessage(
+          n.type,
+          d,
+          n.resourceId ? titleById.get(n.resourceId) : null,
+        ),
+        purchaseId: n.resourceId ?? null,
+      };
+    });
+
     return {
-      data,
+      data: enriched,
       pagination: {
         total,
         page,
