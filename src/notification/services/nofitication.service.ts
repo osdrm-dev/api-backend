@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { buildNotificationTitle } from '../notification-text';
 import {
   Notification as NotificationEntity,
   NotificationStatus,
@@ -207,7 +208,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.DA_CREATED:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Validation requise : DA ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.DA_CREATED,
           variables: {
             isReminder,
@@ -220,7 +221,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.BC_UPLOADED:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Validation BC requise : ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.BC_UPLOADED,
           variables: {
             isReminder,
@@ -233,7 +234,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.PV_UPLOADED:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Signature PV requise : ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.PV_UPLOADED,
           variables: {
             isReminder,
@@ -245,7 +246,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.PV_EVALUATION_REQUESTED:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Évaluation PV requise : ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.PV_EVALUATION_REQUESTED,
           variables: { isReminder, reference: ref },
         };
@@ -253,7 +254,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.PV_EVALUATIONS_COMPLETE:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Évaluations PV terminées : ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.PV_EVALUATIONS_COMPLETE,
           variables: { isReminder, reference: ref },
         };
@@ -261,7 +262,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.PV_EVALUATION_WAIVED:
         return {
           to,
-          subject: `Évaluation PV dispensée : ${ref}`,
+          subject: `${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.PV_EVALUATION_WAIVED,
           variables: {
             isReminder,
@@ -274,7 +275,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.QR_UPLOADED:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Réponse Q&R en attente : ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.QR_UPLOADED,
           variables: {
             isReminder,
@@ -286,7 +287,7 @@ export class NotificationService {
       case OSDRM_PROCESS_EVENT.DAP_CREATED:
         return {
           to,
-          subject: `${isReminder ? '[RAPPEL] ' : ''}Validation DAP requise : ${ref}`,
+          subject: `${isReminder ? '[RAPPEL] ' : ''}${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.DAP_CREATED,
           variables: {
             isReminder,
@@ -302,7 +303,7 @@ export class NotificationService {
           'http://localhost:5173';
         return {
           to,
-          subject: `Nouveau commentaire sur la DA ${ref}`,
+          subject: `${buildNotificationTitle(notif.type, data, ref)}`,
           template: RESEND_TEMPLATES.PURCHASE_COMMENT_ADDED,
           variables: {
             reference: ref,
