@@ -131,7 +131,7 @@ export class DAValidationService {
           this.getEventByStep(currentStep),
           [nextValidator.email],
           purchaseId,
-          { reference: purchase.reference },
+          { reference: purchase.reference, step: currentStep },
           true,
         );
       }
@@ -190,7 +190,7 @@ export class DAValidationService {
         this.getEventByStep(nextStep),
         [firstNextStepValidator.email],
         purchaseId,
-        { reference },
+        { reference, step: nextStep },
         true,
       );
     }
