@@ -14,8 +14,6 @@ import { SigningStatus } from '@prisma/client';
 
 import { PrismaService } from 'prisma/prisma.service';
 import { FileStorageService } from 'src/storage/services/file-storage.service';
-import { DAValidationService } from 'src/purchaseValidation/services/validation.service';
-import { NotificationService } from 'src/notification/services/nofitication.service';
 
 import { PdfLibService } from './pdf-lib.service';
 import {
@@ -24,12 +22,6 @@ import {
   PDF_SIGNING_JOB,
 } from './pdf-signing.service';
 import { PdfSigningProcessor } from './pdf-signing.processor';
-
-// ── Minimal valid PNG (1×1 transparent) ──────────────────────────────────────
-const MINIMAL_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIABQAABjE+ibYAAAAASUVORK5CYII=',
-  'base64',
-);
 
 async function buildPdfBuffer(): Promise<Buffer> {
   const doc = await PDFDocument.create();
@@ -43,15 +35,6 @@ function makePrismaMock() {
   return {
     attachment: {
       update: jest.fn().mockResolvedValue({}),
-      findUnique: jest.fn(),
-    },
-    purchase: {
-      findUnique: jest.fn().mockResolvedValue({ reference: 'DA-001' }),
-    },
-    validationWorkflow: {
-      findFirst: jest.fn().mockResolvedValue({ validators: [] }),
-    },
-    signatureSpecimen: {
       findUnique: jest.fn(),
     },
     user: {
@@ -76,19 +59,11 @@ describe('PdfSigning — module integration', () => {
   let processor: PdfSigningProcessor;
   let prisma: ReturnType<typeof makePrismaMock>;
   let fileStorage: ReturnType<typeof makeFileStorageMock>;
-  let daValidation: { validateDA: jest.Mock };
-  let notificationService: { createNotification: jest.Mock };
   let queue: { add: jest.Mock };
 
   beforeAll(async () => {
     prisma = makePrismaMock();
     fileStorage = makeFileStorageMock();
-    daValidation = {
-      validateDA: jest.fn().mockResolvedValue({}),
-    };
-    notificationService = {
-      createNotification: jest.fn().mockResolvedValue({}),
-    };
     queue = { add: jest.fn().mockResolvedValue({ id: 'q-job-1' }) };
 
     moduleRef = await Test.createTestingModule({
@@ -99,8 +74,6 @@ describe('PdfSigning — module integration', () => {
         { provide: getQueueToken(PDF_SIGNING_QUEUE), useValue: queue },
         { provide: PrismaService, useValue: prisma },
         { provide: FileStorageService, useValue: fileStorage },
-        { provide: DAValidationService, useValue: daValidation },
-        { provide: NotificationService, useValue: notificationService },
       ],
     }).compile();
 
@@ -133,26 +106,6 @@ describe('PdfSigning — module integration', () => {
   describe('PdfSigningService', () => {
     beforeEach(() => jest.clearAllMocks());
 
-    it('enqueue() puts a job on the queue and returns the id', async () => {
-      queue.add.mockResolvedValue({ id: 'job-99' });
-
-      const params = {
-        signedById: 1,
-        specimenId: 3,
-        pageNumber: 1,
-        positionX: 0.1,
-        positionY: 0.1,
-        signatureWidth: 0.2,
-      };
-      const jobId = await signingService.enqueue('att-abc', params);
-
-      expect(queue.add).toHaveBeenCalledWith(PDF_SIGNING_JOB, {
-        attachmentId: 'att-abc',
-        ...params,
-      });
-      expect(jobId).toBe('job-99');
-    });
-
     it('getStatus() returns the attachment signing status', async () => {
       prisma.attachment.findUnique.mockResolvedValue({
         signingStatus: SigningStatus.PENDING,
@@ -180,12 +133,8 @@ describe('PdfSigning — module integration', () => {
     let pdfBuffer: Buffer;
     const flowJobData = {
       attachmentId: 'att-flow',
-      signedById: 1,
-      specimenId: 3,
-      pageNumber: 1,
-      positionX: 0.1,
-      positionY: 0.1,
-      signatureWidth: 0.2,
+      signerId: 1,
+      signedAt: '2026-11-28T10:00:00.000Z',
     };
 
     beforeAll(async () => {
@@ -204,23 +153,14 @@ describe('PdfSigning — module integration', () => {
 
       prisma.attachment.update.mockResolvedValue({});
       prisma.attachment.findUnique.mockResolvedValue(attachment);
-      prisma.purchase.findUnique.mockResolvedValue({ reference: 'DA-001' });
-      prisma.validationWorkflow.findFirst.mockResolvedValue({ validators: [] });
-      prisma.signatureSpecimen.findUnique.mockResolvedValue({
-        id: 3,
-        fileId: 20,
-        file: { mimeType: 'image/png' },
+      prisma.user.findUnique.mockResolvedValue({
+        name: 'Signer',
+        email: 's@x.mg',
       });
-      prisma.user.findUnique.mockResolvedValue({ name: 'Signer' });
 
-      fileStorage.getBuffer
-        .mockResolvedValueOnce(pdfBuffer) // PDF
-        .mockResolvedValueOnce(MINIMAL_PNG); // signature image
+      fileStorage.getBuffer.mockResolvedValueOnce(pdfBuffer);
       fileStorage.getById.mockResolvedValue({ originalName: 'dap.pdf' });
       fileStorage.upload.mockResolvedValue({ id: 77, url: '/files/77' });
-
-      daValidation.validateDA.mockResolvedValue({});
-      notificationService.createNotification.mockResolvedValue({});
     });
 
     it('completes without error', async () => {
@@ -274,23 +214,11 @@ describe('PdfSigning — module integration', () => {
       );
     });
 
-    it('triggers workflow validation for the signer', async () => {
-      const job = {
-        name: PDF_SIGNING_JOB,
-        data: flowJobData,
-        id: 'j-1',
-      } as any;
-      await processor.process(job);
-
-      expect(daValidation.validateDA).toHaveBeenCalledWith('purch-flow', 1, {});
-    });
-
     it('marks FAILED and rethrows when PDF embedding fails', async () => {
       // Corrupt PDF to force pdf-lib to throw
       fileStorage.getBuffer
         .mockReset()
-        .mockResolvedValueOnce(Buffer.from('not-a-pdf'))
-        .mockResolvedValueOnce(MINIMAL_PNG);
+        .mockResolvedValueOnce(Buffer.from('not-a-pdf'));
 
       const job = {
         name: PDF_SIGNING_JOB,

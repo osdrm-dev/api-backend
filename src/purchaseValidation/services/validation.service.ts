@@ -12,6 +12,7 @@ import { ValidatorRepository } from 'src/repository/purchase';
 import { NotificationService } from 'src/notification/services/nofitication.service';
 import { PrismaService } from 'prisma/prisma.service';
 import { OSDRM_PROCESS_EVENT } from 'src/notification/constants/notification.constants';
+import { PdfSigningService } from 'src/pdf-signing/pdf-signing.service';
 import { AppException, ErrorCode } from 'src/common/errors';
 
 const NEXT_STEP_MAP: Partial<Record<PurchaseStep, PurchaseStep>> = {
@@ -53,6 +54,7 @@ export class DAValidationService {
     private validationAction: ValidationActionService,
     private prisma: PrismaService,
     private notificationService: NotificationService,
+    private pdfSigning: PdfSigningService,
   ) {}
 
   async getPendingDAForValidator(userId: number, filters: FilterPurchaseDto) {
@@ -110,6 +112,8 @@ export class DAValidationService {
       preloadedPurchase: purchase,
       preloadedValidator: auth.validator,
     });
+
+    void this.pdfSigning.enqueueForStep(purchaseId, currentStep, userId);
 
     await this.notificationService.stopActiveReminders(purchaseId, userEmail);
 

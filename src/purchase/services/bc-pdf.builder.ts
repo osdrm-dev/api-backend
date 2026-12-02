@@ -54,7 +54,12 @@ export function formatAmount(n: number): string {
   return `${n < 0 ? '-' : ''}${grouped}${dec === '00' ? '' : ',' + dec}`;
 }
 
-function wrap(text: string, font: PDFFont, size: number, maxWidth: number) {
+export function wrap(
+  text: string,
+  font: PDFFont,
+  size: number,
+  maxWidth: number,
+) {
   const words = toWinAnsi(text).split(' ');
   const lines: string[] = [];
   let current = '';

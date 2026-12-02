@@ -9,6 +9,11 @@ import { PVRepository } from '../../repository/purchase/pv.repository';
 import { NotificationService } from 'src/notification/services/nofitication.service';
 import { OSDRM_PROCESS_EVENT } from 'src/notification/constants/notification.constants';
 import { CreatePVSupplierDto } from '../dto/create-pv.dto';
+import { FileStorageService } from 'src/storage/services/file-storage.service';
+import { AuditLogRepository } from 'src/repository/audit/audit-log.repository';
+import { buildPVPdf } from './pv-pdf.builder';
+
+jest.mock('./pv-pdf.builder', () => ({ buildPVPdf: jest.fn() }));
 
 describe('PVService', () => {
   let service: PVService;
@@ -19,7 +24,12 @@ describe('PVService', () => {
     user: { findUnique: jest.fn() },
     supplier: { findUnique: jest.fn() },
     validationWorkflow: { findFirst: jest.fn() },
+    attachment: { deleteMany: jest.fn(), create: jest.fn() },
+    $transaction: jest.fn(),
   };
+  const fileStorage = { upload: jest.fn() };
+  const audit = { createValidationLog: jest.fn(), count: jest.fn() };
+  const logger = { info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   const pvRepository = {
     update: jest.fn(async () => ({ id: 'pv1' })),
     deleteSuppliersById: jest.fn(),
@@ -80,12 +90,21 @@ describe('PVService', () => {
         { provide: PVRepository, useValue: pvRepository },
         { provide: PVEvaluationService, useValue: evaluations },
         { provide: NotificationService, useValue: notification },
-        {
-          provide: WINSTON_MODULE_PROVIDER,
-          useValue: { info: jest.fn(), warn: jest.fn() },
-        },
+        { provide: FileStorageService, useValue: fileStorage },
+        { provide: AuditLogRepository, useValue: audit },
+        { provide: WINSTON_MODULE_PROVIDER, useValue: logger },
       ],
     }).compile();
+    prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+    (buildPVPdf as jest.Mock).mockResolvedValue(Buffer.from('pdf'));
+    fileStorage.upload.mockResolvedValue({
+      id: 'f1',
+      url: '/u/f1',
+      size: 3,
+      checksum: 'abc',
+    });
+    audit.count.mockResolvedValue(2);
+    audit.createValidationLog.mockResolvedValue(undefined);
     service = module.get(PVService);
   });
 
@@ -93,6 +112,104 @@ describe('PVService', () => {
     evaluations.assertAllDone.mockRejectedValue(new Error('INCOMPLETE'));
     await expect(service.submitPV('p1', 9)).rejects.toThrow('INCOMPLETE');
     expect(prisma.purchase.update).not.toHaveBeenCalled();
+  });
+
+  describe('submitPV PDF generation', () => {
+    beforeEach(() => {
+      purchase.year = 2026;
+      purchase.site = 'TNR';
+      purchase.sequentialNumber = '0042';
+      purchase.pv.suppliers = [
+        {
+          supplierId: 's1',
+          name: 'Alpha',
+          rang: 1,
+          offreFinanciere: 100,
+          items: [
+            {
+              designation: 'd',
+              quantity: 1,
+              unitPrice: 100,
+              amount: 100,
+              isSelected: true,
+            },
+          ],
+        },
+      ];
+      purchase.pv.evaluations = [
+        {
+          user: { name: 'Eva' },
+          answers: { s1: {} },
+          criteriaComments: null,
+        },
+      ];
+      prisma.validationWorkflow.findFirst.mockResolvedValue(null);
+      evaluations.assertAllDone.mockResolvedValue(undefined);
+    });
+
+    it('builds the PDF, stores it as PV attachment, audits and then updates status', async () => {
+      await service.submitPV('p1', 9).catch(() => undefined);
+      expect(buildPVPdf).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reference: 'DA-1',
+          year: '2026',
+          site: 'TNR',
+          chronoNumber: null,
+          sequentialNumber: '0042',
+          evaluations: [
+            { evaluatorName: 'Eva', answers: { s1: {} }, criteriaComments: {} },
+          ],
+        }),
+      );
+      expect(fileStorage.upload).toHaveBeenCalledWith(
+        expect.objectContaining({
+          originalname: 'PV-DA-1.pdf',
+          mimetype: 'application/pdf',
+        }),
+        { userId: 9, skipOptimization: true },
+      );
+      expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({
+        where: { purchaseId: 'p1', type: 'PV' },
+      });
+      expect(prisma.attachment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          purchaseId: 'p1',
+          fileId: 'f1',
+          type: 'PV',
+          mimeType: 'application/pdf',
+          uploadedBy: 'Système',
+        }),
+      });
+      expect(audit.count).toHaveBeenCalledWith({
+        action: 'PV_PDF_GENERATED',
+        resourceId: 'p1',
+      });
+      expect(audit.createValidationLog).toHaveBeenCalledWith({
+        userId: 9,
+        action: 'PV_PDF_GENERATED',
+        purchaseId: 'p1',
+        details: { fileId: 'f1', hash: 'abc', generation: 3 },
+      });
+      expect(prisma.purchase.update).toHaveBeenCalledWith({
+        where: { id: 'p1' },
+        data: { status: 'PENDING_APPROVAL' },
+      });
+    });
+
+    it('fails with PURCHASE_PV_PDF_FAILED, audits and keeps the status when the build rejects', async () => {
+      (buildPVPdf as jest.Mock).mockRejectedValue(new Error('boom'));
+      await expect(service.submitPV('p1', 9)).rejects.toMatchObject({
+        code: 'PURCHASE_PV_PDF_FAILED',
+      });
+      expect(audit.createValidationLog).toHaveBeenCalledWith({
+        userId: 9,
+        action: 'PV_PDF_FAILED',
+        purchaseId: 'p1',
+        details: { error: 'boom' },
+      });
+      expect(logger.error).toHaveBeenCalled();
+      expect(prisma.purchase.update).not.toHaveBeenCalled();
+    });
   });
 
   it('updatePV resets and notifies each evaluator when the supplier set changes', async () => {

@@ -1,72 +1,111 @@
-import { Injectable, HttpStatus } from '@nestjs/common';
-import { PDFDocument } from 'pdf-lib';
+import { Injectable } from '@nestjs/common';
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import * as crypto from 'crypto';
-import { AppException, ErrorCode } from 'src/common/errors';
+import { toWinAnsi } from 'src/purchase/services/bc-pdf.builder';
 
-export interface EmbedSignatureOptions {
-  pageNumber: number; // 1-based
-  positionX: number; // 0–1, percentage from left
-  positionY: number; // 0–1, percentage from top
-  signatureWidth: number; // 0–1, percentage of page width
+export const SIGNATURE_TIME_ZONE = 'Indian/Antananarivo';
+export const SIGNATURE_BLOCKS_PER_PAGE = 8;
+
+const PAGE_SIZE: [number, number] = [595.28, 841.89];
+const MARGIN = 50;
+const BLOCK_HEIGHT = 70;
+const BLOCK_GAP = 10;
+const FIRST_BLOCK_TOP = 130;
+
+export interface SignatureBlock {
+  name: string;
+  email: string;
+  signedAt: Date;
+  index: number; // number of signatures already present
 }
 
-export interface EmbedSignatureResult {
-  signedBuffer: Buffer;
-  hashBefore: string;
-  hashAfter: string;
+export function formatSignedAt(d: Date): string {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat('fr-FR', {
+      timeZone: SIGNATURE_TIME_ZONE,
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(d)
+      .map((p) => [p.type, p.value]),
+  );
+  return `Signé le ${parts.day}/${parts.month}/${parts.year} à ${parts.hour}:${parts.minute}`;
 }
 
 @Injectable()
 export class PdfLibService {
-  async embedSignature(
-    pdfBuffer: Buffer,
-    imageBuffer: Buffer,
-    imageMimeType: string,
-    options: EmbedSignatureOptions,
-  ): Promise<EmbedSignatureResult> {
-    const hashBefore = crypto
-      .createHash('sha256')
-      .update(pdfBuffer)
-      .digest('hex');
+  async appendSignatureBlock(
+    pdf: Buffer,
+    block: SignatureBlock,
+  ): Promise<{ signedBuffer: Buffer; hashAfter: string }> {
+    const doc = await PDFDocument.load(pdf);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const slot = block.index % SIGNATURE_BLOCKS_PER_PAGE;
 
-    const pdfDoc = await PDFDocument.load(pdfBuffer);
-    const pages = pdfDoc.getPages();
-    const pageIndex = options.pageNumber - 1;
-
-    if (pageIndex < 0 || pageIndex >= pages.length) {
-      throw new AppException(
-        HttpStatus.BAD_REQUEST,
-        ErrorCode.PDF_PAGE_NOT_FOUND,
-        `Page ${options.pageNumber} not found (document has ${pages.length} page(s))`,
-        { params: { page: options.pageNumber, pages: pages.length } },
-      );
+    let page;
+    if (slot === 0) {
+      page = doc.addPage(PAGE_SIZE);
+      const title =
+        block.index === 0
+          ? 'Signatures électroniques'
+          : 'Signatures électroniques (suite)';
+      page.drawText(toWinAnsi(title), {
+        x: MARGIN,
+        y: PAGE_SIZE[1] - 60,
+        size: 18,
+        font: bold,
+      });
+      page.drawText(toWinAnsi('Document signé électroniquement dans OSDRM'), {
+        x: MARGIN,
+        y: PAGE_SIZE[1] - 82,
+        size: 10,
+        font,
+        color: rgb(0.4, 0.4, 0.4),
+      });
+    } else {
+      page = doc.getPages()[doc.getPageCount() - 1];
     }
 
-    const page = pages[pageIndex];
-    const { width: pageWidth, height: pageHeight } = page.getSize();
+    const width = PAGE_SIZE[0] - 2 * MARGIN;
+    const top =
+      PAGE_SIZE[1] - FIRST_BLOCK_TOP - slot * (BLOCK_HEIGHT + BLOCK_GAP);
+    page.drawRectangle({
+      x: MARGIN,
+      y: top - BLOCK_HEIGHT,
+      width,
+      height: BLOCK_HEIGHT,
+      borderColor: rgb(0.6, 0.6, 0.6),
+      borderWidth: 1,
+    });
+    page.drawText(toWinAnsi(block.name), {
+      x: MARGIN + 10,
+      y: top - 22,
+      size: 12,
+      font: bold,
+    });
+    page.drawText(toWinAnsi(block.email), {
+      x: MARGIN + 10,
+      y: top - 40,
+      size: 10,
+      font,
+    });
+    page.drawText(toWinAnsi(formatSignedAt(block.signedAt)), {
+      x: MARGIN + 10,
+      y: top - 56,
+      size: 10,
+      font,
+    });
 
-    const embeddedImage =
-      imageMimeType === 'image/png'
-        ? await pdfDoc.embedPng(imageBuffer)
-        : await pdfDoc.embedJpg(imageBuffer);
-
-    const sigWidth = options.signatureWidth * pageWidth;
-    const dims = embeddedImage.scale(1);
-    const sigHeight = (dims.height / dims.width) * sigWidth;
-
-    // pdf-lib origin: bottom-left — convert from top-left percentage
-    const x = options.positionX * pageWidth;
-    const y = pageHeight - options.positionY * pageHeight - sigHeight;
-
-    page.drawImage(embeddedImage, { x, y, width: sigWidth, height: sigHeight });
-
-    const signedBytes = await pdfDoc.save();
-    const signedBuffer = Buffer.from(signedBytes);
+    const signedBuffer = Buffer.from(await doc.save());
     const hashAfter = crypto
       .createHash('sha256')
       .update(signedBuffer)
       .digest('hex');
-
-    return { signedBuffer, hashBefore, hashAfter };
+    return { signedBuffer, hashAfter };
   }
 }
